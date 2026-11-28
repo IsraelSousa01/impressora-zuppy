@@ -10,3 +10,8 @@ release/
 .env.*
 .DS_Store
 Thumbs.db
+
+# Repo público: nada de material interno do zuppy-food ou de agentes locais.
+docs/briefings/
+.claude/worktrees/
+.claude/settings.local.json
