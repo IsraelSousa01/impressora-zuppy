@@ -1,0 +1,27 @@
+version: 2
+updates:
+  # Um PR agrupado por mês em vez de dezenas de PRs soltos. Alertas de
+  # segurança continuam abrindo PR na hora (Dependabot security updates).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      npm-dev:
+        dependency-type: development
+        update-types: [minor, patch]
+      npm-prod:
+        dependency-type: production
+        update-types: [minor, patch]
+    ignore:
+      # Major do Electron muda o runtime que vai para as lojas: sobe à mão,
+      # com teste na impressora de verdade.
+      - dependency-name: electron
+        update-types: [version-update:semver-major]
+
+  # Mantém atualizados os SHAs fixados em .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

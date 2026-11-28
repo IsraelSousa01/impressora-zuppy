@@ -19,7 +19,9 @@ win:
   # (build sai sem assinatura, como hoje). Pra assinar: defina as env vars
   # documentadas em scripts/sign.js. Pra usar o caminho CSC nativo em vez do
   # hook, remova esta linha e use CSC_LINK/CSC_KEY_PASSWORD.
-  sign: ./scripts/sign.js
+  # (electron-builder 26 moveu `win.sign` para `win.signtoolOptions.sign`.)
+  signtoolOptions:
+    sign: ./scripts/sign.js
 
 nsis:
   oneClick: true
