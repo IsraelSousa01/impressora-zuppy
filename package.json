@@ -27,7 +27,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",
-    "electron": "^36.0.0",
+    "electron": "^42.11.16",
     "electron-builder": "^26.18.1",
     "electron-vite": "^3.1.0",
     "png-to-ico": "^3.0.1",
