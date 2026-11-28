@@ -161,7 +161,11 @@ export async function pairWithCode(rawCode: string | null | undefined): Promise<
  * Pareia usando o que estiver na área de transferência — o "colar código" da
  * bandeja. Copiar no Zuppy e clicar em um item de menu é o caminho mais curto
  * que existe para quem não é técnico: nada de digitar UUID, nada de terminal.
+ *
+ * Desde o Electron 44, `clipboard.readText()` devolve Promise (API alinhada
+ * ao `navigator.clipboard`). Sem o `await`, o código chegaria como Promise e
+ * todo "colar código" falharia como código inválido.
  */
 export async function pairFromClipboard(): Promise<PairingResult> {
-  return pairWithCode(clipboard.readText())
+  return pairWithCode(await clipboard.readText())
 }

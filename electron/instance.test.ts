@@ -43,7 +43,6 @@ describe('instância default (a de hoje)', () => {
   it('auto-start é exatamente o registro de hoje: mesmo nome, sem args', () => {
     expect(resolveLoginItemSettings({ profile: null, requestedPort: DEFAULT_LOCAL_PORT })).toEqual({
       openAtLogin: true,
-      openAsHidden: true,
       name: 'Zuppy Impressora',
     })
   })
@@ -155,7 +154,6 @@ describe('resolveLoginItemSettings — a instância tem que voltar do reboot', (
   it('instância com profile carrega os próprios argumentos', () => {
     expect(resolveLoginItemSettings({ profile: 'cozinha', requestedPort: 7848 })).toEqual({
       openAtLogin: true,
-      openAsHidden: true,
       name: 'Zuppy Impressora (cozinha)',
       args: ['--profile=cozinha', '--port=7848'],
     })
