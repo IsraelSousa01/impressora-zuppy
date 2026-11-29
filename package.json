@@ -13,12 +13,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.45.0",
+    "@supabase/supabase-js": "^2.119.2",
     "cors": "^2.8.5",
     "electron-store": "^10.0.0",
-    "electron-updater": "^6.3.0",
+    "electron-updater": "^6.8.11",
     "express": "^4.22.3",
-    "node-thermal-printer": "^4.4.0"
+    "node-thermal-printer": "^4.6.1"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
