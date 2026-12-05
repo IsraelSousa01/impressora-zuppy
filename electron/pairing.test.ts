@@ -22,7 +22,9 @@ const clipboardText = { value: '' }
 
 vi.mock('electron', () => ({
   app: { getVersion: () => '0.0.0-test' },
-  clipboard: { readText: () => clipboardText.value },
+  // Assíncrono como o de verdade (Electron 44+): se o pairing esquecer o
+  // `await`, os testes de pairFromClipboard quebram.
+  clipboard: { readText: async () => clipboardText.value },
 }))
 
 vi.mock('electron-store', () => {

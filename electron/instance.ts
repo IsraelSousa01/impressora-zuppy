@@ -168,10 +168,14 @@ export function resolveUserDataPath(defaultUserDataPath: string, profile: string
   return profile === null ? defaultUserDataPath : `${defaultUserDataPath}-${profile}`
 }
 
-/** O que o main passa para `app.setLoginItemSettings`. */
+/**
+ * O que o main passa para `app.setLoginItemSettings`.
+ *
+ * Sem `openAsHidden`: ele só valia no macOS 12 e o Electron 44 o removeu. No
+ * Windows nunca entrou no registro, e o app não tem janela para esconder.
+ */
 export interface LoginItemSettings {
   openAtLogin: boolean
-  openAsHidden: boolean
   name: string
   /** Só existe em instância com profile — ver resolveLoginItemSettings. */
   args?: string[]
@@ -191,7 +195,7 @@ export interface LoginItemSettings {
 export function resolveLoginItemSettings(
   identity: Pick<InstanceIdentity, 'profile' | 'requestedPort'>
 ): LoginItemSettings {
-  const base = { openAtLogin: true, openAsHidden: true }
+  const base = { openAtLogin: true }
 
   if (identity.profile === null) {
     return { ...base, name: 'Zuppy Impressora' }

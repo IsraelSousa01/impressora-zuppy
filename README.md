@@ -4,7 +4,7 @@ App de impressão automática para o Zuppy Food. Roda em segundo plano no Window
 
 ## Stack
 
-- **Electron 36** + **electron-vite 2**
+- **Electron 45** + **electron-vite 3**
 - **React 19** + **TypeScript 5** (strict)
 - **Polling HTTP na API do Zuppy** (`/api/printer/auth`, `/jobs`, `/orders/[id]`, `/jobs/[id]/confirm`) para receber os pedidos — desde a 1.0.8 não há mais Supabase Realtime aqui
 - **node-thermal-printer** para impressão ESC/POS
