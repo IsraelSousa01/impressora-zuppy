@@ -121,6 +121,14 @@ let processing = false
  */
 const printedJobIds = new Set<string>()
 
+/**
+ * Jobs em andamento: desde que entram na fila até um estado terminal (impresso e
+ * confirmado, falha definitiva já reportada, ou sem impressora configurada).
+ * `queue` sozinha não serve de trava: o job sai dela enquanto imprime e enquanto
+ * espera o backoff, e o poll o re-entrega porque no servidor ele segue `pending`.
+ */
+const jobsInProgress = new Map<string, PrintJob>()
+
 // ─── Queue persistence ────────────────────────────────────────────────────────
 
 function persistQueue(): void {
@@ -213,6 +221,7 @@ async function processJob(job: PrintJob): Promise<void> {
 
   if (!printerName) {
     log.warn(`Job ${job.id}: no printer configured, skipping`)
+    jobsInProgress.delete(job.id) // volta a ser aceito no próximo poll
     return
   }
 
@@ -253,6 +262,7 @@ async function processJob(job: PrintJob): Promise<void> {
     }
 
     await confirmPrinted(job.id)
+    jobsInProgress.delete(job.id)
 
     logPrintResult({
       id: job.id,
@@ -288,7 +298,11 @@ async function processJob(job: PrintJob): Promise<void> {
         .catch((e) => log.warn(`Failed to confirm job failure on backend: ${e}`))
         // Depois do PATCH (com sucesso ou não): o servidor pode ter devolvido o
         // job a `pending`, sem sinal de acordar — realtime.ts repolla curto.
-        .finally(() => queueEvents.emit('jobFailureReported', { jobId: job.id }))
+        .finally(() => {
+          // Liberar antes do PATCH deixaria um poll no meio dele reimprimir.
+          jobsInProgress.delete(job.id)
+          queueEvents.emit('jobFailureReported', { jobId: job.id })
+        })
 
       logPrintResult({
         id: job.id,
@@ -346,9 +360,20 @@ export function addToQueue(
     log.warn(`Job ${jobId} já impresso, ignorando re-entrega`)
     return
   }
-  // Deduplicate: don't add if already in queue
-  if (queue.some((j) => j.id === jobId)) {
-    log.warn(`Job ${jobId} already in queue, skipping`)
+  // Deduplicate: na fila, imprimindo ou esperando retry
+  const inProgress = jobsInProgress.get(jobId)
+  if (inProgress) {
+    // Placeholder do crash-recovery (sem `order`, order_id = id do job): a
+    // re-entrega traz os dados de verdade.
+    if (!inProgress.order) {
+      Object.assign(inProgress, {
+        order_id: orderId,
+        order,
+        render,
+        resolved_columns: renderColumns,
+      })
+    }
+    log.warn(`Job ${jobId} em andamento, ignorando re-entrega`)
     return
   }
 
@@ -366,6 +391,7 @@ export function addToQueue(
     job.order_number = String(order.order_number)
   }
 
+  jobsInProgress.set(jobId, job)
   queue.push(job)
   persistQueue()
 
@@ -401,13 +427,15 @@ export function restoreQueue(jobIds: string[]): void {
   log.info(`Restoring ${jobIds.length} jobs from crash recovery`)
 
   for (const id of jobIds) {
-    if (!queue.some((j) => j.id === id)) {
-      queue.push({
+    if (!jobsInProgress.has(id)) {
+      const job: PrintJob = {
         id,
         order_id: id, // We don't have the order_id; processJob will fetch via enqueued order_id if it matches or it will fail and fetch
         retries: 0,
         enqueuedAt: new Date().toISOString(),
-      })
+      }
+      jobsInProgress.set(id, job)
+      queue.push(job)
     }
   }
 

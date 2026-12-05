@@ -13,7 +13,16 @@
  * `decideRenderPath` em si não toca o store (recebe `stationCols` já
  * resolvido como parâmetro).
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+/** Impressora falsa: os testes da fila controlam quanto cada impressão demora. */
+const impressora = vi.hoisted(() => ({
+  printOrder: vi.fn(),
+  printRenderedComandas: vi.fn(),
+  stationColumns: () => 48,
+}))
+
+vi.mock('./printer', () => impressora)
 
 vi.mock('electron-store', () => {
   class MockElectronStore<T extends Record<string, unknown>> {
@@ -32,6 +41,8 @@ vi.mock('electron-store', () => {
 })
 
 const { decideRenderPath } = await import('./print-queue')
+type OrderData = import('./printer').OrderData
+type RenderedComanda = import('./printer').RenderedComanda
 
 describe('decideRenderPath', () => {
   it('sem render[] do servidor: build local, independente de resolved_columns', () => {
@@ -76,5 +87,132 @@ describe('decideRenderPath', () => {
   it('estação sem calibração em 80mm (deriva paperWidthMm → 48): render em 48 cabe', () => {
     const decision = decideRenderPath(48, 48, true)
     expect(decision.useServerRender).toBe(true)
+  })
+})
+
+/**
+ * O poll re-entrega todo job que o servidor ainda vê como `pending`, inclusive
+ * o que está imprimindo agora (11 a 14 s em loja) ou esperando o backoff.
+ */
+describe('fila: re-entrega de job em andamento', () => {
+  const pedido = { order_number: 42 } as unknown as OrderData
+  /** Soma dos backoffs: 1s + 2s + 4s + 8s + 16s */
+  const TODOS_OS_RETRIES_MS = 31000
+
+  let fila: typeof import('./print-queue')
+  let store: typeof import('./store')
+  /** Resposta de cada chamada à API; o teste troca quando precisa. */
+  let responder: (method: string) => Promise<Response>
+  let chamadas: Array<{ method: string; body?: string }>
+
+  const ok = (): Response => new Response('{}')
+  const confirmacoes = (): string[] =>
+    chamadas.filter((c) => c.method === 'PATCH').map((c) => JSON.parse(c.body!).status)
+  const passar = (ms = 0): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    vi.resetModules() // fila, travas e config novas a cada teste
+    impressora.printOrder.mockReset().mockResolvedValue(undefined)
+    impressora.printRenderedComandas.mockReset().mockResolvedValue(undefined)
+    chamadas = []
+    responder = async () => ok()
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+      chamadas.push({ method: init.method!, body: init.body as string | undefined })
+      return responder(init.method!)
+    })
+    store = await import('./store')
+    store.setConfig({ session_token: 'sessao', printer_name: 'Cozinha' })
+    fila = await import('./print-queue')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('re-entrega durante impressão lenta: imprime 1 vez e confirma 1 vez', async () => {
+    let terminarImpressao!: () => void
+    impressora.printOrder.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (terminarImpressao = resolve))
+    )
+
+    fila.addToQueue('job-1', 'order-1', pedido)
+    await passar()
+    fila.addToQueue('job-1', 'order-1', pedido)
+    terminarImpressao()
+    await passar()
+
+    expect(impressora.printOrder).toHaveBeenCalledTimes(1)
+    expect(confirmacoes()).toEqual(['printed'])
+  })
+
+  it('re-entrega durante o backoff: não duplica', async () => {
+    impressora.printOrder.mockRejectedValueOnce(new Error('sem papel'))
+
+    fila.addToQueue('job-1', 'order-1', pedido)
+    await passar()
+    fila.addToQueue('job-1', 'order-1', pedido)
+    await passar(TODOS_OS_RETRIES_MS)
+
+    expect(impressora.printOrder).toHaveBeenCalledTimes(2) // a falha e o retry
+    expect(confirmacoes()).toEqual(['printed'])
+  })
+
+  it('falha definitiva: o job só volta a ser aceito depois do PATCH de falha', async () => {
+    impressora.printOrder.mockRejectedValue(new Error('impressora desligada'))
+    let responderPatch!: () => void
+    responder = () => new Promise<Response>((resolve) => (responderPatch = () => resolve(ok())))
+
+    fila.addToQueue('job-1', 'order-1', pedido)
+    await passar(TODOS_OS_RETRIES_MS)
+    expect(impressora.printOrder).toHaveBeenCalledTimes(6)
+
+    fila.addToQueue('job-1', 'order-1', pedido) // PATCH ainda em voo
+    await passar()
+    expect(impressora.printOrder).toHaveBeenCalledTimes(6)
+
+    impressora.printOrder.mockResolvedValue(undefined)
+    responder = async () => ok()
+    responderPatch()
+    await passar()
+    fila.addToQueue('job-1', 'order-1', pedido) // servidor devolveu a pending
+    await passar()
+
+    expect(impressora.printOrder).toHaveBeenCalledTimes(7)
+    expect(confirmacoes()).toEqual(['failed', 'printed'])
+  })
+
+  it('sem impressora configurada: o job volta a ser aceito no próximo poll', async () => {
+    store.setConfig({ printer_name: '' })
+    fila.addToQueue('job-1', 'order-1', pedido)
+    await passar()
+    expect(impressora.printOrder).not.toHaveBeenCalled()
+
+    store.setConfig({ printer_name: 'Cozinha' })
+    fila.addToQueue('job-1', 'order-1', pedido)
+    await passar()
+
+    expect(impressora.printOrder).toHaveBeenCalledTimes(1)
+    expect(confirmacoes()).toEqual(['printed'])
+  })
+
+  it('placeholder restaurado de crash é completado pela re-entrega', async () => {
+    // O placeholder não sabe o order_id: busca o pedido pelo id do job e falha.
+    responder = async (method) =>
+      method === 'GET' ? new Response('not found', { status: 404 }) : ok()
+    const render = [{}] as unknown as RenderedComanda[]
+
+    fila.restoreQueue(['job-1'])
+    await passar()
+    fila.addToQueue('job-1', 'order-1', pedido, render, 48)
+
+    expect(fila.getQueueStatus().length).toBe(0) // não cria segunda entrada
+    await passar(TODOS_OS_RETRIES_MS)
+
+    expect(impressora.printRenderedComandas).toHaveBeenCalledTimes(1)
+    expect(impressora.printOrder).not.toHaveBeenCalled()
+    expect(chamadas.filter((c) => c.method === 'GET')).toHaveLength(1)
+    expect(confirmacoes()).toEqual(['printed'])
   })
 })
