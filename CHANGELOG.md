@@ -1,9 +1,10 @@
 # Changelog
 
-## 1.5.2 — comanda saindo duas vezes (ainda não publicada)
+## 1.5.2 — comanda saindo duas vezes
 
 - **Corrigida a comanda duplicada**: quando a impressão demorava (11 a 14 s) ou esperava uma nova tentativa, o poll entregava o mesmo job outra vez e ele entrava de novo na fila. Agora o job fica marcado como em andamento até ser confirmado como impresso, ser descartado depois da última tentativa (com a falha já reportada ao servidor) ou ser pulado por falta de impressora configurada.
 - Job recuperado depois de o app cair passa a ser completado com os dados do pedido quando o poll o entrega de novo.
+- Leva também as atualizações de dependências feitas depois da 1.5.1, a maioria de segurança (express, supabase-js, electron-updater, node-thermal-printer e ferramentas de build). O Electron continua na 36.
 
 ## 1.5.1 — papel escolhido no painel
 
